@@ -31,7 +31,7 @@
   </script>
 </head>
 <body>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <svg id="pawketIconSprite" width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-lamp" viewBox="0 0 24 24"><path fill="currentColor" d="M14.6 2.4 21 6.1l-2.2 3.8-6.4-3.7zM12 7.2l1.6.9-4.1 7.2 1.7 1-.9 1.6L5 15.5l.9-1.6 1.8 1z"/><rect x="3" y="19" width="12" height="2.6" rx="1.3" fill="currentColor"/><path fill="currentColor" d="M18.4 10.6c.5 1.2.1 2.6-1 3.3l-2.3-4z" opacity=".55"/></symbol>
     <symbol id="i-wallet" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6.5A2.5 2.5 0 0 1 6.5 4H17v3H6.5a.5.5 0 0 0 0 1H20a1 1 0 0 1 1 1v9.5a1.5 1.5 0 0 1-1.5 1.5h-13A2.5 2.5 0 0 1 4 17.5zm12.5 6a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3"/></symbol>
     <symbol id="i-laptop" viewBox="0 0 24 24"><path fill="currentColor" d="M5 5.5A1.5 1.5 0 0 1 6.5 4h11A1.5 1.5 0 0 1 19 5.5V15H5zm2 1.5v6h10V7zM2 16.5h20l-1.2 2.4a2 2 0 0 1-1.8 1.1H5a2 2 0 0 1-1.8-1.1z"/><path fill="currentColor" d="M8.5 12v-2h1.5v2zm2.5 0V8.5h1.5V12zm2.5 0V9.5H15V12z"/></symbol>
@@ -88,6 +88,8 @@
     <symbol id="i-send" viewBox="0 0 24 24"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6l-.1 6.4 10.2 2-10.2 2z"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-4-4 4 4 4-4M4 18.5h16"/></symbol>
+    <symbol id="i-google" viewBox="0 0 24 24"><path fill="currentColor" d="M21.35 11.1H12v3.2h5.35c-.45 2.3-2.4 3.7-5.35 3.7a6 6 0 1 1 3.95-10.5l2.45-2.45A9.5 9.5 0 1 0 12 21.5c5.5 0 9.5-3.85 9.5-9.2 0-.45-.05-.8-.15-1.2z"/></symbol>
   </svg>
 
   <a class="skip-link" href="#mainContent">Lewati ke konten utama</a>
@@ -113,6 +115,13 @@
         </div>
         <p id="loginErrorText" class="hide banner banner-err" style="margin-bottom:12px" role="alert"></p>
         <button class="btn btn-ink btn-block" type="submit" id="btnLogin">Masuk ke meja</button>
+        <div class="login-divider" aria-hidden="true"><span>atau</span></div>
+        <div id="googleLoginSlot">
+          <button type="button" id="btnGoogleLogin" onclick="mulaiLoginGoogle()" class="btn btn-block">
+            <svg class="ico" aria-hidden="true"><use href="#i-google"/></svg><span>Masuk dengan Google</span>
+          </button>
+          <div id="googleGsiBtnBox" class="hide" style="display:flex;justify-content:center;margin-top:4px"></div>
+        </div>
       </form>
     </section>
 
@@ -437,9 +446,56 @@
               <h3 style="margin-bottom:10px">Catat hutangku baru</h3>
               <div class="field">
                 <label for="inputNamaHutang">Nama hutang</label>
-                <input class="input" type="text" id="inputNamaHutang" required placeholder="Cth: Cicilan Motor / KPR">
+                <input class="input" type="text" id="inputNamaHutang" required placeholder="Cth: Kredivo / Cicilan Motor">
               </div>
+
               <div class="field">
+                <span style="font-weight:800;font-size:.86rem;color:var(--ink)">Skema pembayaran</span>
+                <div class="seg seg-full" role="group" aria-label="Skema pembayaran hutang baru">
+                  <button type="button" id="btnNewSkemaLump" onclick="setHutangScheduleMode('new', false)" aria-pressed="true">Sekali Bayar</button>
+                  <button type="button" id="btnNewSkemaCicil" onclick="setHutangScheduleMode('new', true)" aria-pressed="false">Cicilan Bulanan</button>
+                </div>
+              </div>
+
+              <div id="newCicilanWrap" class="hide cicilan-box">
+                <div class="field" style="margin-bottom:8px">
+                  <span style="font-weight:800;font-size:.82rem;color:var(--ink-2)">Nominal cicilan per bulan</span>
+                  <div class="seg seg-full" role="group" aria-label="Tipe cicilan hutang baru">
+                    <button type="button" id="btnNewCicilTetap" onclick="setHutangCicilanTipe('new', 'tetap')" aria-pressed="true">Sama tiap bulan</button>
+                    <button type="button" id="btnNewCicilBeda" onclick="setHutangCicilanTipe('new', 'berbeda')" aria-pressed="false">Berbeda tiap bulan</button>
+                  </div>
+                </div>
+                <div class="cicilan-meta-grid">
+                  <div class="field" style="margin-bottom:0">
+                    <label for="newCicilanMulai">Mulai bulan</label>
+                    <input class="input" type="month" id="newCicilanMulai" onchange="regenerasiJadwalCicilan('new')">
+                  </div>
+                  <div class="field" style="margin-bottom:0">
+                    <label for="newCicilanTgl">Tgl tempo</label>
+                    <input class="input num" type="number" id="newCicilanTgl" min="1" max="28" value="5" onchange="regenerasiJadwalCicilan('new')">
+                  </div>
+                  <div class="field" style="margin-bottom:0">
+                    <label for="newCicilanTenor">Tenor (bln)</label>
+                    <input class="input num" type="number" id="newCicilanTenor" min="1" max="60" value="3" onchange="regenerasiJadwalCicilan('new')">
+                  </div>
+                </div>
+                <div id="newCicilanTetapBox" class="field" style="margin:8px 0 0">
+                  <label for="newCicilanPerBulan">Besar cicilan / bulan (Rp)</label>
+                  <div class="prefix">
+                    <span aria-hidden="true">Rp</span>
+                    <input class="input num" type="text" id="newCicilanPerBulan" inputmode="numeric" autocomplete="off" oninput="formatRupiahInput(this); regenerasiJadwalCicilan('new')" placeholder="500.000">
+                  </div>
+                </div>
+                <div id="newCicilanBedaBox" class="hide" style="margin-top:8px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px">
+                    <span class="small muted" style="font-weight:800">Rincian tagihan per bulan</span>
+                    <button type="button" onclick="tambahBarisCicilanCustom('new')" class="btn btn-sm">+ Bulan</button>
+                  </div>
+                  <div id="newCicilanCustomList" class="list" style="gap:6px"></div>
+                </div>
+              </div>
+
+              <div class="field" id="newNominalHutangWrap">
                 <label for="inputNominalHutang">Total hutang (Rp)</label>
                 <div class="prefix">
                   <span aria-hidden="true">Rp</span>
@@ -666,6 +722,14 @@
           <div><p style="font-weight:800">Atur Budget Bulanan</p><p class="small muted">Batas pengeluaran per kategori</p></div>
           <svg class="ico muted" aria-hidden="true"><use href="#i-chevron"/></svg>
         </button>
+        <button type="button" onclick="closeSettingsModal(); openIconPacksModal();" class="setting-row">
+          <div><p style="font-weight:800">Paket Ikon Kategori</p><p class="small muted">Unduh paket ikon tambahan &amp; ubah ikon</p></div>
+          <svg class="ico muted" aria-hidden="true"><use href="#i-download"/></svg>
+        </button>
+        <button type="button" id="btnSettingsLinkGoogle" onclick="tautkanAkunGoogle()" class="setting-row">
+          <div><p style="font-weight:800">Tautkan Akun Google</p><p class="small muted" id="settingsGoogleSub">Agar bisa masuk langsung pakai akun Google</p></div>
+          <svg class="ico muted" aria-hidden="true"><use href="#i-google"/></svg>
+        </button>
         <button type="button" onclick="closeSettingsModal(); openChangePasswordModal();" class="setting-row">
           <div><p style="font-weight:800">Ganti Password</p><p class="small muted">Perbarui kata sandi akunmu</p></div>
           <svg class="ico muted" aria-hidden="true"><use href="#i-chevron"/></svg>
@@ -815,6 +879,10 @@
         <button type="button" onclick="closeBayarHutangModal()" aria-label="Tutup dialog" class="icon-btn"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </div>
       <p id="labelNamaHutangBayar" class="small pen-naghiya" style="font-weight:800;margin-bottom:12px"></p>
+      <div class="field hide" id="bayarBulanBox">
+        <label for="bayarHutangBulanSelect">Pilih Tagihan Bulan yang Dibayar</label>
+        <select class="input" id="bayarHutangBulanSelect" onchange="pilihBulanBayarHutang()"></select>
+      </div>
       <div class="field">
         <label for="bayarHutangMetode">Bayar Menggunakan Saldoku</label>
         <select class="input" id="bayarHutangMetode"></select>
@@ -841,23 +909,69 @@
         <input class="input" type="text" id="editHutangNama" required>
       </div>
       <div class="field">
+        <span style="font-weight:800;font-size:.86rem;color:var(--ink)">Skema pembayaran</span>
+        <div class="seg seg-full" role="group" aria-label="Skema pembayaran edit hutang">
+          <button type="button" id="btnEditSkemaLump" onclick="setHutangScheduleMode('edit', false)" aria-pressed="true">Sekali Bayar</button>
+          <button type="button" id="btnEditSkemaCicil" onclick="setHutangScheduleMode('edit', true)" aria-pressed="false">Cicilan Bulanan</button>
+        </div>
+      </div>
+      <div id="editCicilanWrap" class="hide cicilan-box">
+        <div class="field" style="margin-bottom:8px">
+          <span style="font-weight:800;font-size:.82rem;color:var(--ink-2)">Nominal cicilan per bulan</span>
+          <div class="seg seg-full" role="group" aria-label="Tipe cicilan edit hutang">
+            <button type="button" id="btnEditCicilTetap" onclick="setHutangCicilanTipe('edit', 'tetap')" aria-pressed="true">Sama tiap bulan</button>
+            <button type="button" id="btnEditCicilBeda" onclick="setHutangCicilanTipe('edit', 'berbeda')" aria-pressed="false">Berbeda tiap bulan</button>
+          </div>
+        </div>
+        <div class="cicilan-meta-grid">
+          <div class="field" style="margin-bottom:0">
+            <label for="editCicilanMulai">Mulai bulan</label>
+            <input class="input" type="month" id="editCicilanMulai" onchange="regenerasiJadwalCicilan('edit')">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="editCicilanTgl">Tgl tempo</label>
+            <input class="input num" type="number" id="editCicilanTgl" min="1" max="28" value="5" onchange="regenerasiJadwalCicilan('edit')">
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label for="editCicilanTenor">Sisa tenor</label>
+            <input class="input num" type="number" id="editCicilanTenor" min="1" max="60" value="3" onchange="regenerasiJadwalCicilan('edit')">
+          </div>
+        </div>
+        <div id="editCicilanTetapBox" class="field" style="margin:8px 0 0">
+          <label for="editCicilanPerBulan">Besar cicilan / bulan (Rp)</label>
+          <div class="prefix">
+            <span aria-hidden="true">Rp</span>
+            <input class="input num" type="text" id="editCicilanPerBulan" inputmode="numeric" autocomplete="off" oninput="formatRupiahInput(this); regenerasiJadwalCicilan('edit')" placeholder="500.000">
+          </div>
+        </div>
+        <div id="editCicilanBedaBox" class="hide" style="margin-top:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px">
+            <span class="small muted" style="font-weight:800">Rincian tagihan per bulan</span>
+            <button type="button" onclick="tambahBarisCicilanCustom('edit')" class="btn btn-sm">+ Bulan</button>
+          </div>
+          <div id="editCicilanCustomList" class="list" style="gap:6px"></div>
+        </div>
+      </div>
+      <div class="field">
         <label for="editHutangSisa">Sisa Hutang Saat Ini (Rp)</label>
         <div class="prefix">
           <span aria-hidden="true">Rp</span>
           <input class="input num" type="text" id="editHutangSisa" inputmode="numeric" autocomplete="off" required oninput="formatRupiahInput(this)">
         </div>
       </div>
-      <div class="field">
-        <label for="editHutangTempo">Pengingat Jatuh Tempo</label>
-        <input class="input" type="text" id="editHutangTempo" placeholder="Cth: 1 Jan 2027, 15, Akhir Bulan">
-      </div>
-      <div class="field">
-        <label for="editHutangCicilan">Cicilan Rutin / Bulan (Rp)</label>
-        <div class="prefix">
-          <span aria-hidden="true">Rp</span>
-          <input class="input num" type="text" id="editHutangCicilan" inputmode="numeric" autocomplete="off" value="0" oninput="formatRupiahInput(this)">
+      <div id="editLumpFields">
+        <div class="field">
+          <label for="editHutangTempo">Pengingat Jatuh Tempo</label>
+          <input class="input" type="text" id="editHutangTempo" placeholder="Cth: 1 Jan 2027, 15, Akhir Bulan">
         </div>
-        <p class="small muted">Isi 0 jika pembayaran sesuai tagihan.</p>
+        <div class="field">
+          <label for="editHutangCicilan">Cicilan Rutin / Bulan (Rp)</label>
+          <div class="prefix">
+            <span aria-hidden="true">Rp</span>
+            <input class="input num" type="text" id="editHutangCicilan" inputmode="numeric" autocomplete="off" value="0" oninput="formatRupiahInput(this)">
+          </div>
+          <p class="small muted">Isi 0 jika pembayaran sesuai tagihan.</p>
+        </div>
       </div>
       <button type="submit" id="btnSimpanEditHutang" class="btn btn-primary btn-block">Simpan Perubahan</button>
     </form>
@@ -923,7 +1037,12 @@
           <div id="addMasterQuickChips" class="chips"></div>
         </div>
         <div id="addMasterIconBox" class="hide" style="margin-top:10px">
-          <p class="small muted" style="font-weight:800;margin-bottom:6px">Pilih ikon kategori:</p>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+            <p class="small muted" style="font-weight:800">Pilih ikon kategori:</p>
+            <button type="button" onclick="openIconPacksModal()" class="btn-text" style="padding:4px 6px;font-size:.82rem">
+              <svg class="ico ico-sm" aria-hidden="true"><use href="#i-download"/></svg><span>Unduh paket ikon</span>
+            </button>
+          </div>
           <div id="addMasterIconGrid" class="icon-pick-grid" role="group" aria-label="Pilih ikon kategori"></div>
         </div>
         <p id="addMasterHint" class="small muted" style="margin-top:4px"></p>
@@ -953,6 +1072,27 @@
     </form>
   </div>
 
+  <div id="iconPacksModal" role="dialog" aria-modal="true" aria-labelledby="iconPacksTitle" onclick="handleBackdropClose(event, closeIconPacksModal)" class="hide modal-backdrop z-high">
+    <div class="modal-sheet">
+      <div class="sheet-head">
+        <div>
+          <h2 id="iconPacksTitle">Paket Ikon Kategori</h2>
+          <p id="iconPacksSummary" class="small muted"></p>
+        </div>
+        <button type="button" onclick="closeIconPacksModal()" aria-label="Tutup paket ikon" class="icon-btn"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="iconPacksList" class="list" style="margin-bottom:16px"></div>
+      <div style="padding-top:14px;border-top:1px solid var(--line)">
+        <p style="font-weight:900;font-size:.94rem;margin-bottom:8px">Ganti ikon kategori yang ada</p>
+        <div class="field" style="margin-bottom:8px">
+          <label for="assignCatSelect">Pilih kategori</label>
+          <select class="input" id="assignCatSelect" onchange="renderAssignCatIconButtons()"></select>
+        </div>
+        <div id="assignCatIconGrid" class="icon-pick-grid" role="group" aria-label="Pilih ikon untuk kategori terpilih"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" onclick="handleBackdropClose(event, closeConfirmModal)" class="hide modal-backdrop z-high">
     <div class="modal-sheet" style="max-width:360px">
       <h2 id="confirmModalTitle" style="font-size:1.1rem;font-weight:900;margin-bottom:6px">Konfirmasi Hapus</h2>
@@ -965,6 +1105,7 @@
   </div>
 
   <script defer src="js/config.js"></script>
+  <script defer src="js/icon-packs.js"></script>
   <script defer src="js/api.js"></script>
   <script defer src="js/neko-3d.js"></script>
   <script defer src="js/neko-life.js"></script>
