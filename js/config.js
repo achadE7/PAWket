@@ -1,4 +1,5 @@
 const API_URL = "https://script.google.com/macros/s/AKfycbzufhYyOQwVmj0qEPWd_vZwYHh-nnGo5iKNQrZFMXBHJcoFOvECMkr1qg0Y-VB7kpGf/exec";
+let GOOGLE_CLIENT_ID = "";
 
 const DESK_SCENES = {
   pagi: "assets/desk-pagi.jpg",

@@ -364,6 +364,192 @@ function switchOwnerHutang(ownerType) {
   renderHutang();
 }
 
+const hutangBuilderState = {
+  new: { enabled: false, mode: 'tetap', items: [] },
+  edit: { enabled: false, mode: 'tetap', items: [] }
+};
+
+function formatBulanPendek(ym = '') {
+  const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return ym || '-';
+  return `${BULAN_INDO[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+}
+
+function formatDueDatePendek(iso = '') {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return iso || '-';
+  return `${Number(m[3])} ${BULAN_INDO[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+}
+
+function addMonthsYm(ym, offset) {
+  const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+  const baseY = m ? Number(m[1]) : new Date().getFullYear();
+  const baseM = m ? (Number(m[2]) - 1) : new Date().getMonth();
+  const dt = new Date(Date.UTC(baseY, baseM + offset, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function initHutangScheduleDefaults(prefix) {
+  const now = new Date();
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const elMulai = document.getElementById(`${prefix}CicilanMulai`);
+  if (elMulai && !elMulai.value) elMulai.value = ym;
+}
+
+function setHutangScheduleMode(prefix, enabled) {
+  const st = hutangBuilderState[prefix];
+  if (!st) return;
+  st.enabled = Boolean(enabled);
+  const cap = prefix === 'new' ? 'New' : 'Edit';
+  const btnLump = document.getElementById(`btn${cap}SkemaLump`);
+  const btnCicil = document.getElementById(`btn${cap}SkemaCicil`);
+  const wrap = document.getElementById(`${prefix}CicilanWrap`);
+  if (btnLump) btnLump.setAttribute('aria-pressed', String(!st.enabled));
+  if (btnCicil) btnCicil.setAttribute('aria-pressed', String(st.enabled));
+  if (wrap) wrap.classList.toggle('hide', !st.enabled);
+  if (prefix === 'edit') {
+    const lumpFields = document.getElementById('editLumpFields');
+    if (lumpFields) lumpFields.classList.toggle('hide', st.enabled);
+  }
+  if (st.enabled) {
+    initHutangScheduleDefaults(prefix);
+    setHutangCicilanTipe(prefix, st.mode);
+  }
+}
+
+function setHutangCicilanTipe(prefix, mode) {
+  const st = hutangBuilderState[prefix];
+  if (!st) return;
+  st.mode = mode === 'berbeda' ? 'berbeda' : 'tetap';
+  const cap = prefix === 'new' ? 'New' : 'Edit';
+  const btnTetap = document.getElementById(`btn${cap}CicilTetap`);
+  const btnBeda = document.getElementById(`btn${cap}CicilBeda`);
+  const boxTetap = document.getElementById(`${prefix}CicilanTetapBox`);
+  const boxBeda = document.getElementById(`${prefix}CicilanBedaBox`);
+  if (btnTetap) btnTetap.setAttribute('aria-pressed', String(st.mode === 'tetap'));
+  if (btnBeda) btnBeda.setAttribute('aria-pressed', String(st.mode === 'berbeda'));
+  if (boxTetap) boxTetap.classList.toggle('hide', st.mode !== 'tetap');
+  if (boxBeda) boxBeda.classList.toggle('hide', st.mode !== 'berbeda');
+  regenerasiJadwalCicilan(prefix);
+}
+
+function syncTotalHutangFromBuilder(prefix) {
+  const st = hutangBuilderState[prefix];
+  if (!st || !st.enabled) return;
+  const total = st.items.filter(it => !it.paid).reduce((acc, it) => acc + (Number(it.nominal) || 0), 0);
+  const totalInputId = prefix === 'new' ? 'inputNominalHutang' : 'editHutangSisa';
+  if (total > 0) setRupiahInputValue(totalInputId, total);
+}
+
+function regenerasiJadwalCicilan(prefix) {
+  const st = hutangBuilderState[prefix];
+  if (!st || !st.enabled) return;
+  const mulai = document.getElementById(`${prefix}CicilanMulai`)?.value || todayIso().slice(0, 7);
+  const tglNum = Math.min(28, Math.max(1, Number(document.getElementById(`${prefix}CicilanTgl`)?.value) || 5));
+  const tenor = Math.min(60, Math.max(1, Number(document.getElementById(`${prefix}CicilanTenor`)?.value) || 3));
+  const paidExisting = st.items.filter(it => it.paid);
+  const unpaidExisting = st.items.filter(it => !it.paid);
+
+  if (st.mode === 'tetap') {
+    const perBulan = parseRupiahInput(document.getElementById(`${prefix}CicilanPerBulan`)?.value);
+    const nomVal = Number.isFinite(perBulan) && perBulan > 0 ? perBulan : 0;
+    const nextUnpaid = [];
+    for (let i = 0; i < tenor; i++) {
+      const ym = addMonthsYm(mulai, i);
+      const dueDate = `${ym}-${String(tglNum).padStart(2, '0')}`;
+      nextUnpaid.push({ id: `C${paidExisting.length + i + 1}`, bulan: ym, dueDate, nominal: nomVal, paid: false });
+    }
+    st.items = [...paidExisting, ...nextUnpaid];
+  } else {
+    const fallbackNom = parseRupiahInput(document.getElementById(`${prefix}CicilanPerBulan`)?.value);
+    const defNom = Number.isFinite(fallbackNom) && fallbackNom > 0 ? fallbackNom : 0;
+    const nextUnpaid = [];
+    for (let i = 0; i < tenor; i++) {
+      const ym = addMonthsYm(mulai, i);
+      const dueDate = `${ym}-${String(tglNum).padStart(2, '0')}`;
+      const prev = unpaidExisting[i];
+      nextUnpaid.push({
+        id: prev?.id || `C${paidExisting.length + i + 1}`,
+        bulan: ym,
+        dueDate,
+        nominal: prev ? (Number(prev.nominal) || 0) : defNom,
+        paid: false
+      });
+    }
+    st.items = [...paidExisting, ...nextUnpaid];
+    renderCicilanCustomRows(prefix);
+  }
+  syncTotalHutangFromBuilder(prefix);
+}
+
+function renderCicilanCustomRows(prefix) {
+  const st = hutangBuilderState[prefix];
+  const listEl = document.getElementById(`${prefix}CicilanCustomList`);
+  if (!st || !listEl) return;
+  const unpaid = st.items.filter(it => !it.paid);
+  listEl.innerHTML = unpaid.map((it, idx) => `
+    <div class="cicilan-row">
+      <span class="small" style="font-weight:800">${escapeHtml(formatDueDatePendek(it.dueDate))}</span>
+      <input class="input num" type="text" inputmode="numeric" value="${escapeHtml(it.nominal > 0 ? formatRupiahString(it.nominal) : '')}" placeholder="Nominal Rp" aria-label="Cicilan ${escapeHtml(formatBulanPendek(it.bulan))}" oninput="ubahNominalCicilanBaris('${prefix}', ${idx}, this)">
+      <button type="button" onclick="hapusBarisCicilanCustom('${prefix}', ${idx})" aria-label="Hapus bulan ${escapeHtml(formatBulanPendek(it.bulan))}" class="icon-btn icon-btn-sm txt-err">${svgIcon('i-trash', 'ico ico-sm')}</button>
+    </div>
+  `).join('');
+}
+
+function ubahNominalCicilanBaris(prefix, unpaidIdx, inputEl) {
+  formatRupiahInput(inputEl);
+  const st = hutangBuilderState[prefix];
+  if (!st) return;
+  const unpaid = st.items.filter(it => !it.paid);
+  const target = unpaid[unpaidIdx];
+  if (!target) return;
+  const parsed = parseRupiahInput(inputEl.value);
+  target.nominal = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  syncTotalHutangFromBuilder(prefix);
+}
+
+function tambahBarisCicilanCustom(prefix) {
+  const st = hutangBuilderState[prefix];
+  if (!st) return;
+  const unpaid = st.items.filter(it => !it.paid);
+  const last = unpaid[unpaid.length - 1];
+  const tglNum = Math.min(28, Math.max(1, Number(document.getElementById(`${prefix}CicilanTgl`)?.value) || 5));
+  const nextYm = last ? addMonthsYm(last.bulan, 1) : (document.getElementById(`${prefix}CicilanMulai`)?.value || todayIso().slice(0, 7));
+  st.items.push({
+    id: `C${st.items.length + 1}_${Date.now().toString(36).slice(-3)}`,
+    bulan: nextYm,
+    dueDate: `${nextYm}-${String(tglNum).padStart(2, '0')}`,
+    nominal: last ? last.nominal : 0,
+    paid: false
+  });
+  const tenorEl = document.getElementById(`${prefix}CicilanTenor`);
+  if (tenorEl) tenorEl.value = String(st.items.filter(it => !it.paid).length);
+  renderCicilanCustomRows(prefix);
+  syncTotalHutangFromBuilder(prefix);
+}
+
+function hapusBarisCicilanCustom(prefix, unpaidIdx) {
+  const st = hutangBuilderState[prefix];
+  if (!st) return;
+  const unpaid = st.items.filter(it => !it.paid);
+  if (unpaid.length <= 1) return showToast('Minimal harus ada 1 bulan cicilan.', 'info');
+  const target = unpaid[unpaidIdx];
+  st.items = st.items.filter(it => it !== target);
+  const tenorEl = document.getElementById(`${prefix}CicilanTenor`);
+  if (tenorEl) tenorEl.value = String(st.items.filter(it => !it.paid).length);
+  renderCicilanCustomRows(prefix);
+  syncTotalHutangFromBuilder(prefix);
+}
+
+function buildJadwalCicilanPayload(prefix) {
+  const st = hutangBuilderState[prefix];
+  if (!st || !st.enabled) return null;
+  if (st.mode === 'tetap') regenerasiJadwalCicilan(prefix);
+  const unpaid = st.items.filter(it => !it.paid);
+  if (unpaid.length === 0 || unpaid.some(it => !(Number(it.nominal) > 0))) return { error: 'Isi nominal cicilan (> 0) untuk setiap bulan terlebih dahulu.' };
+  return { mode: st.mode, items: st.items };
+}
+
 function renderHutang() {
   const listUi = document.getElementById('listHutang');
   const semuaAktif = (latestDaftarHutang || []).filter(h => h.status === 'Aktif');
@@ -402,8 +588,14 @@ function renderHutang() {
   }
 
   listUi.innerHTML = dataTampil.map(h => {
-    const teksCicilan = h.cicilanRutin > 0 ? formatRp(h.cicilanRutin) : "Sesuai Tagihan";
-    const rawTgl = String(h.tglJatuhTempo || '-');
+    const unpaidSchedule = Array.isArray(h.jadwalCicilan?.items)
+      ? h.jadwalCicilan.items.filter(it => !it.paid).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))
+      : [];
+    const nextBill = unpaidSchedule[0] || null;
+    const teksCicilan = nextBill
+      ? `${formatRp(nextBill.nominal)} (${unpaidSchedule.length} bln tersisa)`
+      : (h.cicilanRutin > 0 ? formatRp(h.cicilanRutin) : "Sesuai Tagihan");
+    const rawTgl = nextBill ? formatDueDatePendek(nextBill.dueDate) : String(h.tglJatuhTempo || '-');
     const labelJatuhTempo = (rawTgl.includes(' ') || rawTgl === '-') ? rawTgl : `Tgl ${rawTgl}`;
     const safeId = escapeHtml(h.id);
     const kontrolOwner = isMe
@@ -412,8 +604,24 @@ function renderHutang() {
            <button type="button" data-id="${safeId}" onclick="konfirmasiHapusCatatan(this.dataset.id)" aria-label="Hapus hutang ${escapeHtml(h.namaHutang)}" class="icon-btn icon-btn-sm txt-err">${svgIcon('i-trash', 'ico ico-sm')}</button>
          </div>`
       : '';
+    const scheduleHtml = unpaidSchedule.length > 0
+      ? `<div class="bill-schedule">
+           ${unpaidSchedule.map((it, idx) => `
+             <div class="bill-month-row ${idx === 0 ? 'is-next' : ''}">
+               <div style="min-width:0">
+                 <p class="small" style="font-weight:800">${escapeHtml(formatBulanPendek(it.bulan))}</p>
+                 <p class="small muted">Tempo ${escapeHtml(formatDueDatePendek(it.dueDate))}</p>
+               </div>
+               <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+                 <span class="money small txt-err">${formatRp(it.nominal)}</span>
+                 ${isMe ? `<button type="button" data-id="${safeId}" data-cid="${escapeHtml(it.id)}" onclick="bukaModalBayarHutang(this.dataset.id, this.dataset.cid)" class="btn btn-primary btn-sm">Bayar</button>` : ''}
+               </div>
+             </div>
+           `).join('')}
+         </div>`
+      : '';
     const tombolBayar = isMe
-      ? `<button type="button" data-id="${safeId}" onclick="bukaModalBayarHutang(this.dataset.id)" class="btn btn-primary btn-block">Bayar Tagihan / Cicilan</button>`
+      ? `<button type="button" data-id="${safeId}" onclick="bukaModalBayarHutang(this.dataset.id)" class="btn btn-primary btn-block">${unpaidSchedule.length > 0 ? 'Pilih Bulan & Bayar Cicilan' : 'Bayar Tagihan / Cicilan'}</button>`
       : '';
 
     return `
@@ -429,6 +637,7 @@ function renderHutang() {
           <p class="small">Jatuh tempo: <b>${escapeHtml(labelJatuhTempo)}</b><br>Cicilan: <b class="money">${teksCicilan}</b></p>
           ${kontrolOwner}
         </div>
+        ${scheduleHtml}
         ${tombolBayar}
       </div>
     `;
@@ -443,6 +652,30 @@ function openEditHutangModal(idHutang) {
   setRupiahInputValue('editHutangSisa', Number(h.sisaHutang) || 0);
   document.getElementById('editHutangTempo').value = (h.tglJatuhTempo && h.tglJatuhTempo !== '-') ? h.tglJatuhTempo : '';
   setRupiahInputValue('editHutangCicilan', Number(h.cicilanRutin) || 0);
+
+  const existingJadwal = h.jadwalCicilan && Array.isArray(h.jadwalCicilan.items) ? h.jadwalCicilan : null;
+  if (existingJadwal) {
+    const unpaid = existingJadwal.items.filter(it => !it.paid).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+    hutangBuilderState.edit.items = existingJadwal.items.map(it => ({ ...it }));
+    hutangBuilderState.edit.mode = existingJadwal.mode === 'berbeda' ? 'berbeda' : 'tetap';
+    const firstUnpaid = unpaid[0];
+    if (firstUnpaid) {
+      document.getElementById('editCicilanMulai').value = firstUnpaid.bulan || todayIso().slice(0, 7);
+      const dayPart = Number(String(firstUnpaid.dueDate || '').split('-')[2]) || 5;
+      document.getElementById('editCicilanTgl').value = String(Math.min(28, Math.max(1, dayPart)));
+      document.getElementById('editCicilanTenor').value = String(Math.max(1, unpaid.length));
+      setRupiahInputValue('editCicilanPerBulan', firstUnpaid.nominal || 0);
+    }
+    setHutangScheduleMode('edit', true);
+  } else {
+    hutangBuilderState.edit.items = [];
+    hutangBuilderState.edit.mode = 'tetap';
+    initHutangScheduleDefaults('edit');
+    document.getElementById('editCicilanTenor').value = '3';
+    setRupiahInputValue('editCicilanPerBulan', Number(h.cicilanRutin) > 0 ? h.cicilanRutin : '');
+    setHutangScheduleMode('edit', false);
+  }
+
   openModalDialog('editHutangModal', closeEditHutangModal, document.getElementById('editHutangNama'));
 }
 function closeEditHutangModal() { closeModalDialog('editHutangModal'); selectedHutangToEdit = null; }
@@ -456,11 +689,29 @@ async function simpanEditHutang(event) {
   const cicilanRaw = parseRupiahInput(document.getElementById('editHutangCicilan').value);
   const cicilan = Number.isFinite(cicilanRaw) ? cicilanRaw : 0;
   if (!namaHutang) return showToast('Nama hutang wajib diisi.', 'error');
-  if (!Number.isFinite(sisaHutang) || sisaHutang < 0) return showToast('Sisa hutang harus angka 0 atau lebih.', 'error');
+
+  let jadwalCicilan = null;
+  if (hutangBuilderState.edit.enabled) {
+    const built = buildJadwalCicilanPayload('edit');
+    if (built?.error) return showToast(built.error, 'error');
+    jadwalCicilan = built;
+  }
+  const finalSisa = jadwalCicilan
+    ? jadwalCicilan.items.filter(it => !it.paid).reduce((a, b) => a + b.nominal, 0)
+    : sisaHutang;
+  if (!Number.isFinite(finalSisa) || finalSisa < 0) return showToast('Sisa hutang harus angka 0 atau lebih.', 'error');
+
   const btn = document.getElementById('btnSimpanEditHutang');
   btn.disabled = true;
   btn.innerHTML = `${spinnerIcon()}<span>Menyimpan...</span>`;
-  const res = await callAPI('updatePengingatHutang', { id: selectedHutangToEdit.id, namaHutang, sisaHutang, tgl, cicilan });
+  const res = await callAPI('updatePengingatHutang', {
+    id: selectedHutangToEdit.id,
+    namaHutang,
+    sisaHutang: finalSisa,
+    tgl,
+    cicilan,
+    jadwalCicilan
+  });
   btn.disabled = false;
   btn.innerHTML = 'Simpan Perubahan';
   if (res?.sukses) { showToast('Data hutang berhasil diperbarui.', 'success'); closeEditHutangModal(); loadDataDashboard(true); }
@@ -470,40 +721,86 @@ async function simpanEditHutang(event) {
 async function simpanHutangBaru(event) {
   event.preventDefault();
   const nama = document.getElementById('inputNamaHutang').value.trim();
-  const nominal = parseRupiahInput(document.getElementById('inputNominalHutang').value);
+  let jadwalCicilan = null;
+  if (hutangBuilderState.new.enabled) {
+    const built = buildJadwalCicilanPayload('new');
+    if (built?.error) return showToast(built.error, 'error');
+    jadwalCicilan = built;
+  }
+  const nominal = jadwalCicilan
+    ? jadwalCicilan.items.filter(it => !it.paid).reduce((a, b) => a + b.nominal, 0)
+    : parseRupiahInput(document.getElementById('inputNominalHutang').value);
   if (!nama || !Number.isFinite(nominal) || nominal <= 0) return showToast('Nama dan Total Hutang (> 0) wajib diisi.', 'error');
   const btn = document.getElementById('btnSimpanHutang');
   btn.innerHTML = `${spinnerIcon()}<span>Menyimpan...</span>`;
   btn.disabled = true;
-  const res = await callAPI('tambahHutang', { form: { tanggal: todayIso(), namaHutang: nama, nominal } });
+  const res = await callAPI('tambahHutang', { form: { tanggal: todayIso(), namaHutang: nama, nominal, jadwalCicilan } });
   btn.innerHTML = 'Jepit ke tumpukan tagihan';
   btn.disabled = false;
   if (res?.sukses) {
     showToast('Hutang baru berhasil dicatat.', 'success');
     document.getElementById('inputNamaHutang').value = '';
     document.getElementById('inputNominalHutang').value = '';
+    document.getElementById('newCicilanPerBulan').value = '';
+    hutangBuilderState.new.items = [];
+    setHutangScheduleMode('new', false);
     loadDataDashboard(true);
   } else if (!res?.authError) showToast(res?.pesan || 'Gagal mencatat hutang baru.', 'error');
 }
 
-function bukaModalBayarHutang(idHutang) {
+function bukaModalBayarHutang(idHutang, preselectCid = '') {
   const h = latestDaftarHutang.find(item => String(item.id) === String(idHutang));
   if (!h) return showToast('Data hutang tidak ditemukan.', 'error');
-  selectedHutangToPay = { id: h.id, sisa: Number(h.sisaHutang) || 0, nama: h.namaHutang };
-  document.getElementById('labelNamaHutangBayar').innerText = `${h.namaHutang} (Sisa: ${formatRp(h.sisaHutang)})`;
-  setRupiahInputValue('bayarHutangNominal', h.sisaHutang);
+  const unpaid = Array.isArray(h.jadwalCicilan?.items)
+    ? h.jadwalCicilan.items.filter(it => !it.paid).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))
+    : [];
+  selectedHutangToPay = { id: h.id, sisa: Number(h.sisaHutang) || 0, nama: h.namaHutang, unpaid, cicilanId: '' };
+  document.getElementById('labelNamaHutangBayar').innerText = `${h.namaHutang} (Total sisa: ${formatRp(h.sisaHutang)})`;
+
+  const bulanBox = document.getElementById('bayarBulanBox');
+  const bulanSel = document.getElementById('bayarHutangBulanSelect');
+  if (unpaid.length > 0 && bulanBox && bulanSel) {
+    bulanSel.innerHTML = [
+      ...unpaid.map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml(formatBulanPendek(it.bulan))} (Tempo ${escapeHtml(formatDueDatePendek(it.dueDate))}) - ${formatRp(it.nominal)}</option>`),
+      '<option value="">Bayar nominal bebas / sebagian</option>'
+    ].join('');
+    bulanSel.value = (preselectCid && unpaid.some(it => it.id === preselectCid)) ? preselectCid : unpaid[0].id;
+    bulanBox.classList.remove('hide');
+    pilihBulanBayarHutang();
+  } else {
+    if (bulanBox) bulanBox.classList.add('hide');
+    if (bulanSel) bulanSel.innerHTML = '';
+    const defaultNom = Number(h.cicilanRutin) > 0 ? Math.min(Number(h.cicilanRutin), Number(h.sisaHutang) || 0) : h.sisaHutang;
+    setRupiahInputValue('bayarHutangNominal', defaultNom);
+  }
+
   const dompetList = getUniqueDompetList();
   document.getElementById('bayarHutangMetode').innerHTML = dompetList.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)} (${formatRp(getMyWalletBalance(c))})</option>`).join('');
   openModalDialog('bayarHutangModal', closeBayarHutangModal, document.getElementById('bayarHutangNominal'));
 }
+
+function pilihBulanBayarHutang() {
+  const sel = document.getElementById('bayarHutangBulanSelect');
+  if (!sel || !selectedHutangToPay) return;
+  const cid = sel.value || '';
+  selectedHutangToPay.cicilanId = cid;
+  const matched = (selectedHutangToPay.unpaid || []).find(it => it.id === cid);
+  if (matched) {
+    setRupiahInputValue('bayarHutangNominal', matched.nominal);
+  } else {
+    setRupiahInputValue('bayarHutangNominal', selectedHutangToPay.sisa);
+  }
+}
+
 function closeBayarHutangModal() { closeModalDialog('bayarHutangModal'); }
 
 async function konfirmasiBayarHutang(event) {
   event.preventDefault();
   const nominalBayar = parseRupiahInput(document.getElementById('bayarHutangNominal').value);
   const metode = document.getElementById('bayarHutangMetode').value;
+  const cicilanId = selectedHutangToPay?.cicilanId || '';
   if (!Number.isFinite(nominalBayar) || nominalBayar <= 0) return showToast("Masukkan nominal pembayaran lebih dari 0.", 'error');
-  if (nominalBayar > selectedHutangToPay.sisa) return showToast("Nominal bayar melebihi sisa hutang.", 'error');
+  if (!cicilanId && nominalBayar > selectedHutangToPay.sisa) return showToast("Nominal bayar melebihi sisa hutang.", 'error');
   const saldoDompet = getMyWalletBalance(metode);
   if (saldoDompet - nominalBayar < 0) {
     return showToast(`Saldo ${metode} tidak mencukupi (tersedia: ${formatRp(Math.max(0, saldoDompet))}). Saldo tidak boleh minus.`, 'error');
@@ -511,11 +808,14 @@ async function konfirmasiBayarHutang(event) {
   const btn = document.getElementById('btnKonfirmasiBayarHutang');
   btn.innerHTML = `${spinnerIcon()}<span>Memproses...</span>`;
   btn.disabled = true;
-  const res = await callAPI('bayarHutang', { idHutang: selectedHutangToPay.id, nominalBayar, metode });
+  const res = await callAPI('bayarHutang', { idHutang: selectedHutangToPay.id, nominalBayar, metode, cicilanId });
   btn.innerHTML = 'Bayar Sekarang';
   btn.disabled = false;
-  if (res?.sukses) { showToast(`Pembayaran dicatat & memotong saldo ${metode}.`, 'success'); closeBayarHutangModal(); loadDataDashboard(true); }
-  else if (!res?.authError) showToast(res?.pesan || "Gagal mencatat pembayaran hutang.", 'error');
+  if (res?.sukses) {
+    showToast(cicilanId ? `Tagihan bulan terpilih lunas & memotong saldo ${metode}.` : `Pembayaran dicatat & memotong saldo ${metode}.`, 'success');
+    closeBayarHutangModal();
+    loadDataDashboard(true);
+  } else if (!res?.authError) showToast(res?.pesan || "Gagal mencatat pembayaran hutang.", 'error');
 }
 
 function syncKategoriPickerActive() {

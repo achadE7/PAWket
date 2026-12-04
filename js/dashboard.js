@@ -16,6 +16,145 @@ function setLoggedInView(isLoggedIn) {
   appEl.hidden = !isLoggedIn;
 }
 
+let googleAuthMode = 'login';
+let googleGsiInitialized = false;
+
+async function selesaikanLoginBerhasil(res) {
+  activeToken = String(res.token).trim();
+  activeUser = String(res.nama || '').trim();
+  activeSaldoOwner = "me";
+  activeHutangOwner = "me";
+  localStorage.setItem('pawketToken', activeToken);
+  localStorage.setItem('pawketActiveUser', activeUser);
+  if (res.googleEmail) localStorage.setItem(`pawketGoogleEmail_${activeUser}`, res.googleEmail);
+
+  applyActiveUserBadge(activeUser);
+  setLoggedInView(true);
+  switchTab('dashboard');
+  setFloatingNekoLoggedIn(true);
+
+  if (res.dashboard?.sukses) {
+    lastDashboardFetchAt = Date.now();
+    terapkanDataDashboardKeUI(res.dashboard);
+  } else {
+    await loadDataDashboard(false);
+  }
+  mintaWejanganAuto(false, false);
+}
+
+async function initGoogleSignInConfig() {
+  if (!GOOGLE_CLIENT_ID) {
+    const cachedId = localStorage.getItem('pawketGoogleClientId') || '';
+    if (cachedId) GOOGLE_CLIENT_ID = cachedId;
+    try {
+      const cfg = await callAPI('getAuthConfig', {});
+      if (cfg?.sukses && cfg.googleClientId) {
+        GOOGLE_CLIENT_ID = String(cfg.googleClientId).trim();
+        localStorage.setItem('pawketGoogleClientId', GOOGLE_CLIENT_ID);
+      }
+    } catch (_) {}
+  }
+  if (!GOOGLE_CLIENT_ID) return;
+  try {
+    await loadScriptOnce('https://accounts.google.com/gsi/client');
+    if (window.google?.accounts?.id && !googleGsiInitialized) {
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: handleGoogleCredentialResponse,
+        auto_select: false
+      });
+      googleGsiInitialized = true;
+      const gsiBox = document.getElementById('googleGsiBtnBox');
+      const fallbackBtn = document.getElementById('btnGoogleLogin');
+      if (gsiBox && fallbackBtn) {
+        gsiBox.innerHTML = '';
+        const gsiW = Math.min(320, Math.max(220, Math.floor(gsiBox.parentElement?.clientWidth || 280)));
+        window.google.accounts.id.renderButton(gsiBox, {
+          theme: document.documentElement.dataset.theme === 'dark' ? 'filled_black' : 'outline',
+          size: 'large',
+          shape: 'pill',
+          text: 'signin_with',
+          width: gsiW,
+          locale: 'id'
+        });
+        gsiBox.classList.remove('hide');
+        fallbackBtn.classList.add('hide');
+      }
+    }
+  } catch (_) {}
+}
+
+async function handleGoogleCredentialResponse(response) {
+  const idToken = response?.credential;
+  if (!idToken) return showToast('Token Google tidak diterima.', 'error');
+
+  if (googleAuthMode === 'link' && activeToken) {
+    googleAuthMode = 'login';
+    const res = await callAPI('linkGoogle', { idToken });
+    if (res?.sukses) {
+      if (res.email) localStorage.setItem(`pawketGoogleEmail_${activeUser}`, res.email);
+      const subEl = document.getElementById('settingsGoogleSub');
+      if (subEl && res.email) subEl.innerText = `Terhubung: ${res.email}`;
+      showToast(res.pesan || 'Akun Google berhasil ditautkan.', 'success');
+    } else if (!res?.authError) {
+      showToast(res?.pesan || 'Gagal menautkan akun Google.', 'error');
+    }
+    return;
+  }
+
+  const errEl = document.getElementById('loginErrorText');
+  if (errEl) errEl.classList.add('hide');
+  const res = await callAPI('loginGoogle', { idToken });
+  if (res?.sukses && res.token) {
+    await selesaikanLoginBerhasil(res);
+  } else {
+    const msg = res?.pesan || 'Login Google gagal.';
+    if (errEl) {
+      errEl.innerText = msg;
+      errEl.classList.remove('hide');
+    }
+    showToast(msg, 'error');
+  }
+}
+
+async function mulaiLoginGoogle() {
+  googleAuthMode = 'login';
+  if (!GOOGLE_CLIENT_ID) await initGoogleSignInConfig();
+  if (!GOOGLE_CLIENT_ID) {
+    const msg = 'Login Google belum diaktifkan di server. Jalankan setupGoogleAuth("CLIENT_ID") di Google Apps Script terlebih dahulu.';
+    const errEl = document.getElementById('loginErrorText');
+    if (errEl) { errEl.innerText = msg; errEl.classList.remove('hide'); }
+    return showToast(msg, 'info');
+  }
+  if (!googleGsiInitialized) await initGoogleSignInConfig();
+  if (window.google?.accounts?.id) {
+    window.google.accounts.id.prompt();
+  } else {
+    showToast('Gagal memuat layanan Google Sign-In. Periksa koneksi internet.', 'error');
+  }
+}
+
+async function tautkanAkunGoogle() {
+  if (!activeToken) return;
+  if (!GOOGLE_CLIENT_ID) await initGoogleSignInConfig();
+  if (!GOOGLE_CLIENT_ID) {
+    return showToast('Atur GOOGLE_CLIENT_ID lewat setupGoogleAuth() di Google Apps Script terlebih dahulu.', 'info');
+  }
+  if (!googleGsiInitialized) await initGoogleSignInConfig();
+  googleAuthMode = 'link';
+  if (window.google?.accounts?.id) {
+    closeSettingsModal();
+    showToast('Pilih akun Google yang ingin ditautkan.', 'info');
+    window.google.accounts.id.prompt((notification) => {
+      if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+        showToast('Popup Google diblokir browser. Izinkan popup atau ketik emailmu di kolom Email_Google sheet Users.', 'info');
+      }
+    });
+  } else {
+    showToast('Gagal memuat Google Sign-In.', 'error');
+  }
+}
+
 async function prosesLogin(event) {
   if (event) event.preventDefault();
   const u = document.getElementById('username').value.trim();
@@ -35,25 +174,7 @@ async function prosesLogin(event) {
   btn.innerHTML = 'Masuk ke meja';
 
   if (res?.sukses && res.token) {
-    activeToken = String(res.token).trim();
-    activeUser = String(res.nama || '').trim();
-    activeSaldoOwner = "me";
-    activeHutangOwner = "me";
-    localStorage.setItem('pawketToken', activeToken);
-    localStorage.setItem('pawketActiveUser', activeUser);
-
-    applyActiveUserBadge(activeUser);
-    setLoggedInView(true);
-    switchTab('dashboard');
-    setFloatingNekoLoggedIn(true);
-
-    if (res.dashboard?.sukses) {
-      lastDashboardFetchAt = Date.now();
-      terapkanDataDashboardKeUI(res.dashboard);
-    } else {
-      await loadDataDashboard(false);
-    }
-    mintaWejanganAuto(false, false);
+    await selesaikanLoginBerhasil(res);
   } else {
     errEl.innerText = res?.pesan || 'Login gagal. Periksa username/password.';
     errEl.classList.remove('hide');
@@ -116,6 +237,9 @@ function openSettingsModal() {
   if (!activeUser || !activeToken) return;
   const partnerShort = partnerFullName && partnerFullName !== 'Pasangan' ? partnerFullName : 'Pasangan';
   document.getElementById('settingsUserSummary').innerText = `${activeUser} & ${partnerShort}`;
+  const linkedEmail = localStorage.getItem(`pawketGoogleEmail_${activeUser}`);
+  const subEl = document.getElementById('settingsGoogleSub');
+  if (subEl) subEl.innerText = linkedEmail ? `Terhubung: ${linkedEmail}` : 'Agar bisa masuk langsung pakai akun Google';
   applyRoomThemeAndTime();
   applyMotionPref();
   openModalDialog('settingsModal', closeSettingsModal);
@@ -528,6 +652,10 @@ function parseDueDateDaysRemaining(rawTempo) {
   if (!s || s === '-') return null;
   const now = new Date();
   const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (mIso) {
+    return Math.round((new Date(Number(mIso[1]), Number(mIso[2]) - 1, Number(mIso[3])) - todayMid) / 86400000);
+  }
   const mFull = s.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
   if (mFull) {
     const day = Number(mFull[1]);
@@ -552,17 +680,44 @@ function renderDueSoonBanner() {
   const myDebts = (latestDaftarHutang || []).filter(h => h.status === 'Aktif' && String(h.oleh).trim() === activeUser);
   const urgent = [];
   myDebts.forEach(h => {
+    const unpaidSchedule = Array.isArray(h.jadwalCicilan?.items)
+      ? h.jadwalCicilan.items.filter(it => !it.paid).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)))
+      : [];
+    if (unpaidSchedule.length > 0) {
+      const nextBill = unpaidSchedule[0];
+      const days = parseDueDateDaysRemaining(nextBill.dueDate);
+      if (days !== null && days <= 7) {
+        urgent.push({ nama: h.namaHutang, tagihan: Number(nextBill.nominal) || 0, days });
+      }
+      return;
+    }
     const days = parseDueDateDaysRemaining(h.tglJatuhTempo);
-    if (days !== null && days <= 5) urgent.push({ nama: h.namaHutang, sisa: h.sisaHutang, days });
+    if (days !== null && days <= 7) {
+      const sisa = Number(h.sisaHutang) || 0;
+      const cicil = Number(h.cicilanRutin) || 0;
+      const tagihanTerdekat = cicil > 0 ? Math.min(cicil, sisa) : sisa;
+      urgent.push({ nama: h.namaHutang, tagihan: tagihanTerdekat, days });
+    }
   });
   if (urgent.length === 0) { banner.classList.add('hide'); return; }
+
   urgent.sort((a, b) => a.days - b.days);
-  const top = urgent[0];
-  const statusHari = top.days < 0 ? `terlambat ${Math.abs(top.days)} hari` : (top.days === 0 ? 'jatuh tempo HARI INI' : `jatuh tempo ${top.days} hari lagi`);
-  document.getElementById('dueSoonTitle').innerText = urgent.length === 1 ? `Tagihan ${statusHari}` : `${urgent.length} tagihan mendekati jatuh tempo`;
-  document.getElementById('dueSoonText').innerText = urgent.length === 1
-    ? `${top.nama} (sisa ${formatRp(top.sisa)})`
-    : `${top.nama} (${statusHari}, sisa ${formatRp(top.sisa)}) dan ${urgent.length - 1} lainnya.`;
+  const minDays = urgent[0].days;
+  const nearest = urgent.filter(u => u.days === minDays);
+  const totalTerdekat = nearest.reduce((acc, u) => acc + u.tagihan, 0);
+  const otherCount = urgent.length - nearest.length;
+  const statusHari = minDays < 0
+    ? `terlambat ${Math.abs(minDays)} hari`
+    : (minDays === 0 ? 'jatuh tempo HARI INI' : `jatuh tempo ${minDays} hari lagi`);
+
+  document.getElementById('dueSoonTitle').innerText = nearest.length === 1
+    ? `Tagihan ${statusHari}`
+    : `${nearest.length} tagihan ${statusHari}`;
+
+  const extraNote = otherCount > 0 ? ` (+${otherCount} tagihan lain segera jatuh tempo)` : '';
+  document.getElementById('dueSoonText').innerText = nearest.length === 1
+    ? `${nearest[0].nama} (tagihan ${formatRp(totalTerdekat)})${extraNote}`
+    : `Total tagihan terdekat: ${formatRp(totalTerdekat)} (${nearest.map(x => x.nama).join(', ')})${extraNote}`;
   banner.classList.remove('hide');
 }
 

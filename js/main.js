@@ -57,10 +57,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   }, { passive: true });
 
   document.getElementById('inputTanggal').value = todayIso();
+  if (typeof restoreInstalledIconPacks === 'function') restoreInstalledIconPacks();
+  if (typeof initHutangScheduleDefaults === 'function') initHutangScheduleDefaults('new');
   renderKategori();
   renderMetodePembayaran();
   initNeko3DSystem();
   ensureNekoModalMascot('santai');
+  if (typeof initGoogleSignInConfig === 'function') initGoogleSignInConfig();
 
   const savedToken = localStorage.getItem('pawketToken');
   const savedUser = localStorage.getItem('pawketActiveUser');
