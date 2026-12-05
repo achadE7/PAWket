@@ -1,5 +1,7 @@
 let activeUser = "";
 let activeToken = "";
+let activeWorkspaceId = "MAIN";
+let hasWorkspacePartner = true;
 let activeTab = "dashboard";
 let partnerFullName = "Pasangan";
 let tipeAktif = "Pengeluaran";

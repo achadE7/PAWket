@@ -22,6 +22,10 @@ let googleGsiInitialized = false;
 async function selesaikanLoginBerhasil(res) {
   activeToken = String(res.token).trim();
   activeUser = String(res.nama || '').trim();
+  activeWorkspaceId = String(res.workspaceId || res.dashboard?.workspaceId || 'MAIN').trim();
+  hasWorkspacePartner = res.dashboard?.hasPartner !== undefined
+    ? Boolean(res.dashboard.hasPartner)
+    : (activeWorkspaceId === 'MAIN');
   activeSaldoOwner = "me";
   activeHutangOwner = "me";
   localStorage.setItem('pawketToken', activeToken);
@@ -38,6 +42,9 @@ async function selesaikanLoginBerhasil(res) {
     terapkanDataDashboardKeUI(res.dashboard);
   } else {
     await loadDataDashboard(false);
+  }
+  if (res.isNewUser) {
+    showToast('Selamat datang di PAWket! Ruang keuangan pribadimu sudah siap.', 'success');
   }
   mintaWejanganAuto(false, false);
 }
@@ -189,6 +196,8 @@ function prosesLogout(skipServerCall = false) {
   nekoAudioCache.clear();
   activeUser = "";
   activeToken = "";
+  activeWorkspaceId = "MAIN";
+  hasWorkspacePartner = true;
   isNekoCalled = false;
   latestDompetPerUser = {};
   latestDaftarHutang = [];
@@ -233,13 +242,99 @@ async function refreshSemuaData() {
   if (ok) showToast('Data berhasil diperbarui.', 'success');
 }
 
+function renderWorkspaceSettingsUI() {
+  const badgeEl = document.getElementById('workspaceStatusBadge');
+  const soloEl = document.getElementById('workspaceSoloControls');
+  const codeEl = document.getElementById('myWorkspaceCodeText');
+  if (!badgeEl || !soloEl) return;
+
+  const isPairedOrMain = activeWorkspaceId === 'MAIN' || hasWorkspacePartner;
+  if (isPairedOrMain) {
+    badgeEl.innerText = 'Ruang bersama aktif';
+    soloEl.classList.add('hide');
+  } else {
+    badgeEl.innerText = 'Ruang pribadi';
+    if (codeEl) codeEl.innerText = activeWorkspaceId;
+    soloEl.classList.remove('hide');
+  }
+}
+
+async function salinKodeRuang() {
+  if (!activeWorkspaceId || activeWorkspaceId === 'MAIN') return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(activeWorkspaceId);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = activeWorkspaceId;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast(`Kode ${activeWorkspaceId} disalin. Bagikan ke pasanganmu untuk gabung.`, 'success');
+  } catch (_) {
+    showToast(`Kode ruangmu: ${activeWorkspaceId}`, 'info');
+  }
+}
+
+async function prosesGabungRuang(event) {
+  if (event) event.preventDefault();
+  const inp = document.getElementById('inputKodeRuangGabung');
+  const btn = document.getElementById('btnGabungRuang');
+  const kodeRuang = String(inp?.value || '').trim().toUpperCase();
+  if (!/^PAW-[A-Z0-9]{6}$/.test(kodeRuang)) {
+    return showToast('Format kode ruang tidak valid (contoh: PAW-AB12CD).', 'error');
+  }
+  if (kodeRuang === activeWorkspaceId) {
+    return showToast('Itu adalah kode ruang milikmu sendiri.', 'info');
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `${spinnerIcon()}<span>Menggabungkan...</span>`;
+  }
+  const res = await callAPI('joinWorkspace', { kodeRuang });
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = 'Gabung';
+  }
+  if (res?.sukses) {
+    if (res.token) {
+      activeToken = String(res.token).trim();
+      localStorage.setItem('pawketToken', activeToken);
+    }
+    if (res.nama) {
+      activeUser = String(res.nama).trim();
+      localStorage.setItem('pawketActiveUser', activeUser);
+      applyActiveUserBadge(activeUser);
+    }
+    activeWorkspaceId = String(res.workspaceId || kodeRuang).trim();
+    hasWorkspacePartner = true;
+    if (inp) inp.value = '';
+    renderWorkspaceSettingsUI();
+    closeSettingsModal();
+    if (res.dashboard?.sukses) {
+      lastDashboardFetchAt = Date.now();
+      terapkanDataDashboardKeUI(res.dashboard);
+    } else {
+      await loadDataDashboard(true);
+    }
+    showToast(res.pesan || 'Berhasil bergabung ke ruang pasangan!', 'success');
+  } else if (!res?.authError) {
+    showToast(res?.pesan || 'Gagal bergabung ke ruang pasangan.', 'error');
+  }
+}
+
 function openSettingsModal() {
   if (!activeUser || !activeToken) return;
   const partnerShort = partnerFullName && partnerFullName !== 'Pasangan' ? partnerFullName : 'Pasangan';
-  document.getElementById('settingsUserSummary').innerText = `${activeUser} & ${partnerShort}`;
+  document.getElementById('settingsUserSummary').innerText = hasWorkspacePartner
+    ? `${activeUser} & ${partnerShort}`
+    : `${activeUser} (Ruang Pribadi)`;
   const linkedEmail = localStorage.getItem(`pawketGoogleEmail_${activeUser}`);
   const subEl = document.getElementById('settingsGoogleSub');
   if (subEl) subEl.innerText = linkedEmail ? `Terhubung: ${linkedEmail}` : 'Agar bisa masuk langsung pakai akun Google';
+  renderWorkspaceSettingsUI();
   applyRoomThemeAndTime();
   applyMotionPref();
   openModalDialog('settingsModal', closeSettingsModal);
@@ -438,6 +533,8 @@ function terapkanDataDashboardKeUI(res) {
 
   const uStats = res.userStats || {};
   const usernames = Object.keys(uStats);
+  if (res.workspaceId) activeWorkspaceId = String(res.workspaceId).trim();
+  hasWorkspacePartner = res.hasPartner !== undefined ? Boolean(res.hasPartner) : (usernames.length > 1);
   const myStats = uStats[activeUser] || { masuk: 0, keluar: 0 };
   partnerFullName = usernames.find(u => u !== activeUser) || 'Pasangan';
   const partnerShortName = partnerFullName.split(' ')[0];
