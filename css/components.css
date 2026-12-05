@@ -808,11 +808,24 @@ button.trx-item:hover { background: var(--paper-2); }
 .mic-listening { background: var(--err) !important; color: #FFFFFF !important; border-color: var(--err) !important; }
 html[data-theme="dark"] .mic-listening { color: #1B1613 !important; }
 
+.workspace-card {
+  padding: 12px;
+  border-radius: var(--r-m);
+  background: var(--paper-2);
+  border: 1.5px solid var(--line);
+}
+.workspace-solo-controls { display: grid; gap: 10px; margin-top: 6px; }
+.workspace-code-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  background: var(--paper); border: 1.5px solid var(--edge); border-radius: var(--r-s); padding: 10px 12px;
+}
+.workspace-join-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+
 @media (max-width: 359px) {
   .stack { padding: 12px 10px 0; gap: 12px; }
   .card { padding: 14px 12px; }
   .ledger { padding: 0 12px 12px 26px; }
-  .ledger .split, .cards, .kantong-grid, .sum-grid, .tools, .cat-picker-grid, .chat-draft-grid, .cicilan-meta-grid { grid-template-columns: 1fr; }
+  .ledger .split, .cards, .kantong-grid, .sum-grid, .tools, .cat-picker-grid, .chat-draft-grid, .cicilan-meta-grid, .workspace-join-row { grid-template-columns: 1fr; }
   .ledger .split { min-height: calc(var(--rule) * 4); gap: 18px; }
   .chips-nominal { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .chips-nominal .chip-clear { grid-column: span 2; }
