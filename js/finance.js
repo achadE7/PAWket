@@ -1038,48 +1038,74 @@ function terapkanHasilStrukKeForm(hasil) {
   cekInfoPaylater();
 }
 
-function prosesScanAI() {
+async function compressReceiptImage(file) {
+  const maxW = 640;
+  const maxH = 960;
+  const drawScaled = (source, srcW, srcH) => {
+    const scale = Math.min(1, maxW / Math.max(1, srcW), maxH / Math.max(1, srcH));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(srcW * scale));
+    canvas.height = Math.max(1, Math.round(srcH * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.58);
+  };
+
+  if (typeof createImageBitmap === 'function') {
+    const bmp = await createImageBitmap(file);
+    try {
+      return drawScaled(bmp, bmp.width, bmp.height);
+    } finally {
+      if (typeof bmp.close === 'function') bmp.close();
+    }
+  }
+
+  const objUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = objUrl;
+    });
+    return drawScaled(img, img.width, img.height);
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
+}
+
+async function prosesScanAI() {
   const inputNode = document.getElementById('fotoStruk');
   const file = inputNode.files[0];
   if (!file) return;
   const btnUi = document.getElementById('btnScanUi');
   const resetBtn = () => { btnUi.innerHTML = `${svgIcon('i-camera')}<span>Foto Struk</span>`; inputNode.value = ''; };
-  btnUi.innerHTML = `${spinnerIcon()}<span>Membaca Struk...</span>`;
-  const reader = new FileReader();
-  reader.onerror = () => { showToast('Gagal membaca file gambar.', 'error'); resetBtn(); };
-  reader.onload = (e) => {
-    const img = new Image();
-    img.onerror = () => { showToast('Format gambar tidak didukung. Gunakan JPG/PNG.', 'error'); resetBtn(); };
-    img.onload = async () => {
-      try {
-        const canvas = document.createElement('canvas');
-        const scaleSize = img.width > 700 ? 700 / img.width : 1;
-        canvas.width = Math.max(1, Math.round(img.width * scaleSize));
-        canvas.height = Math.max(1, Math.round(img.height * scaleSize));
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
-        const base64 = dataUrl.split(',')[1];
-        const res = await callAPI('scanStruk', { base64, mimeType: 'image/jpeg' });
-        if (res?.sukses && res.hasil) {
-          terapkanHasilStrukKeForm(res.hasil);
-          showToast('Struk terbaca oleh Neko AI. Periksa kembali datanya.', 'success');
-        } else if (!res?.authError) {
-          btnUi.innerHTML = `${spinnerIcon()}<span>Memuat OCR Lokal...</span>`;
-          const ocrHasil = await scanStrukLokalOCR(dataUrl);
-          if (ocrHasil?.nominal > 0) {
-            terapkanHasilStrukKeForm(ocrHasil);
-            showToast('Struk dibaca via OCR lokal. Periksa kembali datanya.', 'success');
-          } else {
-            showToast(`Gagal membaca struk: ${res?.pesan || 'Pastikan foto jelas dan terang.'}`, 'error');
-          }
-        }
-      } catch (_) {
-        showToast('Terjadi kesalahan saat memproses struk.', 'error');
-      } finally { resetBtn(); }
-    };
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
+  btnUi.innerHTML = `${spinnerIcon()}<span>Mengompres foto...</span>`;
+  try {
+    const dataUrl = await compressReceiptImage(file);
+    const base64 = dataUrl.split(',')[1];
+    btnUi.innerHTML = `${spinnerIcon()}<span>Neko membaca struk...</span>`;
+    const res = await callAPI('scanStruk', { base64, mimeType: 'image/jpeg' });
+    if (res?.sukses && res.hasil) {
+      terapkanHasilStrukKeForm(res.hasil);
+      showToast('Struk terbaca oleh Neko AI. Periksa kembali datanya.', 'success');
+    } else if (!res?.authError) {
+      btnUi.innerHTML = `${spinnerIcon()}<span>Memuat OCR Lokal...</span>`;
+      const ocrHasil = await scanStrukLokalOCR(dataUrl);
+      if (ocrHasil?.nominal > 0) {
+        terapkanHasilStrukKeForm(ocrHasil);
+        showToast('Struk dibaca via OCR lokal. Periksa kembali datanya.', 'success');
+      } else {
+        showToast(`Gagal membaca struk: ${res?.pesan || 'Pastikan foto jelas dan terang.'}`, 'error');
+      }
+    }
+  } catch (_) {
+    showToast('Format gambar tidak didukung atau gagal diproses. Gunakan JPG/PNG.', 'error');
+  } finally {
+    resetBtn();
+  }
 }
 
 async function simpanTransaksi(event) {

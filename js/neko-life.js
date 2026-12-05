@@ -920,8 +920,8 @@ function switchNekoModalMode(mode) {
       const myShort = (activeUser || 'Kamu').split(' ')[0];
       nekoChatState.messages.push({
         role: 'neko',
-        mood: 'santai',
-        text: `Meong ${myShort}! Mau konsultasi keuangan atau langsung lapor pemasukan dan pengeluaran? Tulis saja di sini ya!`,
+        mood: 'sarkas',
+        text: `Meong ${myShort}! Mau curhat soal dompet, siap di-roasting Neko gara-gara jajan, atau mau lapor pemasukan dan pengeluaran? Cerita aja di sini, nanti Neko catatin!`,
         drafts: []
       });
     }
