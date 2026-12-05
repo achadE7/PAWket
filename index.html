@@ -717,6 +717,26 @@
         </div>
       </div>
 
+      <div id="workspaceSettingsBox" class="opt-group workspace-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <p style="font-weight:800;font-size:.88rem">Ruang Pasangan</p>
+          <span id="workspaceStatusBadge" class="small muted" style="font-weight:800">Ruang bersama aktif</span>
+        </div>
+        <div id="workspaceSoloControls" class="hide workspace-solo-controls">
+          <div class="workspace-code-row">
+            <p class="small muted" style="width:100%;margin-bottom:2px">Kode ruangmu (bagikan ke pasangan)</p>
+            <p id="myWorkspaceCodeText" class="money" style="font-size:1.08rem;font-weight:900;letter-spacing:.04em">PAW-000000</p>
+            <button type="button" onclick="salinKodeRuang()" class="btn btn-sm">Salin Kode</button>
+          </div>
+          <form onsubmit="prosesGabungRuang(event)" class="workspace-join-row">
+            <label class="sr-only" for="inputKodeRuangGabung">Masukkan kode ruang pasangan</label>
+            <input class="input" type="text" id="inputKodeRuangGabung" maxlength="10" autocomplete="off" placeholder="Cth: PAW-AB12CD" style="text-transform:uppercase">
+            <button type="submit" id="btnGabungRuang" class="btn btn-primary">Gabung</button>
+          </form>
+          <p class="small muted">Data keuanganmu terisolasi di ruang ini. Bergabung ke ruang pasangan akan menyatukan catatan kalian berdua (maksimal 2 orang).</p>
+        </div>
+      </div>
+
       <div style="display:grid;gap:8px;margin-top:14px">
         <button type="button" onclick="closeSettingsModal(); openBudgetModal();" class="setting-row">
           <div><p style="font-weight:800">Atur Budget Bulanan</p><p class="small muted">Batas pengeluaran per kategori</p></div>
